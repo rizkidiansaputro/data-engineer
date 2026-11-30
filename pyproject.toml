@@ -1,0 +1,26 @@
+[project]
+name = "ebayar-pipeline"
+version = "0.1.0"
+description = "Rekonsiliasi dan penerimaan harian e-Bayar PBB-P2 (fiktif)"
+requires-python = ">=3.12"
+dependencies = ["psycopg[binary]>=3.2,<4"]
+
+[project.scripts]
+ebayar-pipeline = "ebayar_pipeline.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
