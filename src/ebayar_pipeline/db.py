@@ -28,25 +28,29 @@
 #         applied.append(f.name)
 #     return applied
 
-import os
 import glob
+import os
 from pathlib import Path
+
 import psycopg
 
-def get_db_url() -&gt; str:
+
+def get_db_url() -> str:
     db_url = os.getenv("DATABASE_URL")
     if not db_url:
         raise RuntimeError("DATABASE_URL environment variable is not set")
     return db_url
 
+
 def get_connection():
     return psycopg.connect(get_db_url(), autocommit=False)
+
 
 def run_migrations(conn):
     """Menjalankan file migrasi SQL secara berurutan."""
     migrations_dir = Path(__file__).parent / "migrations"
     sql_files = sorted(glob.glob(str(migrations_dir / "*.sql")))
-    
+
     with conn.cursor() as cur:
         cur.execute("""
             CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -55,12 +59,12 @@ def run_migrations(conn):
             );
         """)
         conn.commit()
-        
+
         for sql_file in sql_files:
             filename = Path(sql_file).name
             cur.execute("SELECT 1 FROM schema_migrations WHERE filename = %s", (filename,))
             if cur.fetchone() is None:
-                with open(sql_file, "r", encoding="utf-8") as f:
+                with open(sql_file, encoding="utf-8") as f:
                     sql_content = f.read()
                 cur.execute(sql_content)
                 cur.execute("INSERT INTO schema_migrations (filename) VALUES (%s)", (filename,))

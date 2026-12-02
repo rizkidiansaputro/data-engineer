@@ -49,25 +49,27 @@
 #     ]
 
 
-import pytest from pathlib 
-import Path from ebayar_pipeline.parse_ebayar 
-import clean_nop, parse_ebayar_file 
-from ebayar_pipeline.wib import get_target_bank_file, parse_iso_datetime 
+import pytest
+
+from ebayar_pipeline.parse_ebayar import clean_nop
+from ebayar_pipeline.wib import get_target_bank_file, parse_iso_datetime
 
 
-def test_clean_nop_valid(): 
-    raw_nop = "31.75.050.003.003-0005.0" 
-    assert clean_nop(raw_nop) == "317505000300300050" 
-    
-def test_clean_nop_invalid(): 
-    with pytest.raises(ValueError): 
-        clean_nop("12345") 
-        
-def test_target_bank_file_cutoff(): 
-    # Jam 22:30 WIB -&gt; file bank tanggal sama 
-    dt1 = parse_iso_datetime("2026-08-20T22:30:00+07:00") 
-    assert get_target_bank_file(dt1) == "SETTLE_20260820.csv" 
-    
-    # Jam 23:15 WIB -&gt; file bank tanggal berikutnya 
-    dt2 = parse_iso_datetime("2026-08-20T23:15:00+07:00") 
+def test_clean_nop_valid():
+    raw_nop = "31.75.050.003.003-0005.0"
+    assert clean_nop(raw_nop) == "317505000300300050"
+
+
+def test_clean_nop_invalid():
+    with pytest.raises(ValueError):
+        clean_nop("12345")
+
+
+def test_target_bank_file_cutoff():
+    # Jam 22:30 WIB -&gt; file bank tanggal sama
+    dt1 = parse_iso_datetime("2026-08-20T22:30:00+07:00")
+    assert get_target_bank_file(dt1) == "SETTLE_20260820.csv"
+
+    # Jam 23:15 WIB -&gt; file bank tanggal berikutnya
+    dt2 = parse_iso_datetime("2026-08-20T23:15:00+07:00")
     assert get_target_bank_file(dt2) == "SETTLE_20260821.csv"

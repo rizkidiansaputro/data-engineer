@@ -32,27 +32,30 @@
 #     sys.exit(main())
 
 
-import sys import argparse 
-from .pipeline import process_pipeline 
+import argparse
+import sys
+
+from .pipeline import process_pipeline
 
 
-def main(): 
-    parser = argparse.ArgumentParser(description="e-Bayar PBB-P2 Data Pipeline") 
-    subparsers = parser.add_subparsers(dest="command", required=True) 
+def main():
+    parser = argparse.ArgumentParser(description="e-Bayar PBB-P2 Data Pipeline")
+    subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run_parser = subparsers.add_parser("run", help="Jalankan data pipeline") 
-    run_parser.add_argument("--input", required=True, help="Folder input berisi ebayar/, bank/, master/") 
-    
-    args = parser.parse_args() 
-    
-    if args.command == "run": 
-        try: 
-            process_pipeline(args.input) 
-            sys.exit(0) 
-            
-        except Exception as e: 
-            print(f"Pipeline gagal: {e}", file=sys.stderr) 
-            sys.exit(1) 
-            
-if __name__ == "__main__": 
+    run_parser = subparsers.add_parser("run", help="Jalankan data pipeline")
+    run_parser.add_argument("--input", required=True, help="Folder input berisi ebayar/, bank/, master/")
+
+    args = parser.parse_args()
+
+    if args.command == "run":
+        try:
+            process_pipeline(args.input)
+            sys.exit(0)
+
+        except Exception as e:
+            print(f"Pipeline gagal: {e}", file=sys.stderr)
+            sys.exit(1)
+
+
+if __name__ == "__main__":
     main()

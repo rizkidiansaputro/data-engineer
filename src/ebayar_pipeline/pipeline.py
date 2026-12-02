@@ -88,145 +88,195 @@
 #     return len(files)
 
 
-import os 
-import re 
-from pathlib import Path 
+import re
+from pathlib import Path
 
-from .db import get_connection, run_migrations 
-from .parse_master import parse_kecamatan_file 
-from .parse_ebayar import parse_ebayar_file 
-from .parse_bank import parse_bank_file 
+from .db import get_connection, run_migrations
+from .parse_bank import parse_bank_file
+from .parse_ebayar import parse_ebayar_file
+from .parse_master import parse_kecamatan_file
 
-def get_base_bank_date(filename: str) -> str: 
-    """Ekstrak tanggal YYYYMMDD dari nama file bank (SETTLE_YYYYMMDD.csv / SETTLE_YYYYMMDD_R1.csv).""" 
-    match = re.search(r'SETTLE_(d{8})(?:_Rd+)?.csv', filename) 
-    return match.group(1) if match else "" 
 
-def process_pipeline(input_folder: str): 
-    folder = Path(input_folder) 
-    conn = get_connection() 
+def get_base_bank_date(filename: str) -> str:
+    """Ekstrak tanggal YYYYMMDD dari nama file bank (SETTLE_YYYYMMDD.csv / SETTLE_YYYYMMDD_R1.csv)."""
+    match = re.search(r"SETTLE_(d{8})(?:_Rd+)?.csv", filename)
+    return match.group(1) if match else ""
 
-    try: 
-        run_migrations(conn) 
-        # 1. Olah Master Kecamatan (selalu di-upsert setiap run) 
-        master_file = folder / "master" / "kecamatan.csv" 
-        if master_file.exists(): 
-            kec_records = parse_kecamatan_file(master_file) 
-            with conn.cursor() as cur: 
-                for r in kec_records: 
-                    cur.execute(""" 
-                        INSERT INTO master_kecamatan (kode_kecamatan, nama_kecamatan) 
+
+def process_pipeline(input_folder: str):
+    folder = Path(input_folder)
+    conn = get_connection()
+
+    try:
+        run_migrations(conn)
+
+        # 1. Olah Master Kecamatan (upsert setiap run)
+        master_file = folder / "master" / "kecamatan.csv"
+        if master_file.exists():
+            kec_records = parse_kecamatan_file(master_file)
+            with conn.cursor() as cur:
+                for r in kec_records:
+                    cur.execute(
+                        """ INSERT INTO master_kecamatan (kode_kecamatan, nama_kecamatan) 
                         VALUES (%s, %s) 
                         ON CONFLICT (kode_kecamatan) DO UPDATE SET nama_kecamatan = EXCLUDED.nama_kecamatan; 
-                    """, (r['kode_kecamatan'], r['nama_kecamatan'])) 
-                    conn.commit() 
-        
-        # 2. Olah File e-Bayar (ebayar/*.jsonl) 
-        ebayar_dir = folder / "ebayar" 
-        if ebayar_dir.exists(): 
-            jsonl_files = sorted(list(ebayar_dir.glob("*.jsonl"))) 
-            for file_path in jsonl_files: 
-                filename = file_path.name 
-                with conn.cursor() as cur: 
-                    cur.execute("SELECT status FROM file_masuk WHERE nama_file = %s", (filename,)) 
-                    if cur.fetchone() is not None: 
-                        continue # Skip jika file sudah pernah diproses 
-                    
-                try: 
-                    records = parse_ebayar_file(file_path) 
-                    with conn.cursor() as cur: 
-                        cur.execute(""" 
-                        INSERT INTO file_masuk (nama_file, sumber, status, jumlah_baris, alasan) 
-                        VALUES (%s, 'EBAYAR', 'DIMUAT', %s, NULL); 
-                        """, (filename, len(records))) 
-                        
-                        for r in records: 
-                            cur.execute(""" 
-                            INSERT INTO ebayar_transaksi 
-                            (ntpd, kode_bayar, nop, kode_kecamatan, tahun_pajak, kode_insentif, pokok, potongan, denda, total_bayar, dibayar_pada, tanggal_wib, target_bank_file, nama_file) 
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) 
-                            ON CONFLICT (ntpd) DO NOTHING; 
-                            """, (r['ntpd'], r['kode_bayar'], r['nop'], r['kode_kecamatan'], r['tahun_pajak'], 
-                                  r['kode_insentif'], r['pokok'], r['potongan'], r['denda'], r['total_bayar'], 
-                                  r['dibayar_pada'], r['tanggal_wib'], r['target_bank_file'], filename)) 
-                            conn.commit() 
-                        except Exception as e: 
-                            conn.rollback() 
-                            with conn.cursor() as cur: 
-                                cur.execute(""" 
-                                INSERT INTO file_masuk (nama_file, sumber, status, jumlah_baris, alasan) 
+                    """,
+                        (r["kode_kecamatan"], r["nama_kecamatan"]),
+                    )
+                    conn.commit()
+
+        # 2. Olah File e-Bayar (ebayar/*.jsonl)
+        ebayar_dir = folder / "ebayar"
+        if ebayar_dir.exists():
+            jsonl_files = sorted(list(ebayar_dir.glob("*.jsonl")))
+            for file_path in jsonl_files:
+                filename = file_path.name
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT status FROM file_masuk WHERE nama_file = %s",
+                        (filename,),
+                    )
+                    if cur.fetchone() is not None:
+                        continue
+
+                try:
+                    records = parse_ebayar_file(file_path)
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """ INSERT INTO file_masuk (nama_file, sumber, status, jumlah_baris, alasan) 
+                            VALUES (%s, 'EBAYAR', 'DIMUAT', %s, NULL); 
+                        """,
+                            (filename, len(records)),
+                        )
+
+                        for r in records:
+                            cur.execute(
+                                """ INSERT INTO ebayar_transaksi 
+                                (ntpd, kode_bayar, nop, kode_kecamatan, tahun_pajak, kode_insentif, pokok, potongan, denda, total_bayar, dibayar_pada, tanggal_wib, target_bank_file, nama_file) 
+                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) 
+                                ON CONFLICT (ntpd) DO NOTHING; 
+                            """,
+                                (
+                                    r["ntpd"],
+                                    r["kode_bayar"],
+                                    r["nop"],
+                                    r["kode_kecamatan"],
+                                    r["tahun_pajak"],
+                                    r["kode_insentif"],
+                                    r["pokok"],
+                                    r["potongan"],
+                                    r["denda"],
+                                    r["total_bayar"],
+                                    r["dibayar_pada"],
+                                    r["tanggal_wib"],
+                                    r["target_bank_file"],
+                                    filename,
+                                ),
+                            )
+                    conn.commit()
+                except Exception as e:
+                    conn.rollback()
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """ INSERT INTO file_masuk (nama_file, sumber, status, jumlah_baris, alasan) 
                                 VALUES (%s, 'EBAYAR', 'DITOLAK', 0, %s) 
                                 ON CONFLICT (nama_file) DO UPDATE SET status = 'DITOLAK', jumlah_baris = 0, alasan = EXCLUDED.alasan; 
-                                """, (filename, str(e))) 
-                                conn.commit() 
-                                
-        # 3. Olah File Bank Settlement (bank/*.csv) 
-        bank_dir = folder / "bank" 
-        if bank_dir.exists(): 
-            bank_files = sorted(list(bank_dir.glob("*.csv")), key=lambda p: p.name) 
-            for file_path in bank_files: 
-                filename = file_path.name 
-                with conn.cursor() as cur: 
-                    cur.execute("SELECT status FROM file_masuk WHERE nama_file = %s", (filename,)) 
-                    if cur.fetchone() is not None: 
-                        continue 
-                
-                try: 
-                    records, row_count = parse_bank_file(file_path) 
-                    base_date = get_base_bank_date(filename) 
-                    
-                    with conn.cursor() as cur: 
-                        # Penanganan Revisi Bank: Tandai file lama sebagai DIGANTI 
-                        if base_date: 
-                            cur.execute(""" 
+                            """,
+                            (filename, str(e)),
+                        )
+                    conn.commit()
+
+        # 3. Olah File Bank Settlement (bank/*.csv)
+        bank_dir = folder / "bank"
+        if bank_dir.exists():
+            bank_files = sorted(list(bank_dir.glob("*.csv")), key=lambda p: p.name)
+            for file_path in bank_files:
+                filename = file_path.name
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT status FROM file_masuk WHERE nama_file = %s",
+                        (filename,),
+                    )
+                    if cur.fetchone() is not None:
+                        continue
+
+                try:
+                    records, row_count = parse_bank_file(file_path)
+                    base_date = get_base_bank_date(filename)
+
+                    with conn.cursor() as cur:
+                        if base_date:
+                            cur.execute(
+                                """ 
                             SELECT nama_file FROM file_masuk 
                             WHERE sumber = 'BANK' AND status = 'DIMUAT' AND nama_file LIKE %s AND nama_file != %s 
-                        """, (f"SETTLE_{base_date}%", filename)) 
-                        old_files = [row[0] for row in cur.fetchall()] 
-                        
-                        for old_f in old_files: 
-                            cur.execute("UPDATE file_masuk SET status = 'DIGANTI' WHERE nama_file = %s", (old_f,)) 
-                            cur.execute("DELETE FROM bank_transaksi WHERE nama_file = %s", (old_f,)) 
-                            
-                        cur.execute(""" 
-                        INSERT INTO file_masuk (nama_file, sumber, status, jumlah_baris, alasan) 
-                        VALUES (%s, 'BANK', 'DIMUAT', %s, NULL); 
-                    """, (filename, row_count)) 
-                        
-                    for r in records: 
-                        cur.execute(""" 
-                        INSERT INTO bank_transaksi (ntpd, kode_bayar, tgl_transaksi, jam_transaksi, tanggal_wib, nominal, status, nama_file) 
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s); 
-                    """, (r['ntpd'], r['kode_bayar'], r['tgl_transaksi'], r['jam_transaksi'], r['tgl_transaksi'], r['nominal'], r['status'], filename)) 
-                conn.commit() 
-            except Exception as e: 
-                conn.rollback() 
-                with conn.cursor() as cur: 
-                    cur.execute(""" 
-                        INSERT INTO file_masuk (nama_file, sumber, status, jumlah_baris, alasan) 
-                        VALUES (%s, 'BANK', 'DITOLAK', 0, %s) 
-                        ON CONFLICT (nama_file) DO UPDATE SET status = 'DITOLAK', jumlah_baris = 0, alasan = EXCLUDED.alasan; 
-                    """, (filename, str(e))) 
-                conn.commit() 
-            
-            # 4. Kalkulasi Rekonsiliasi (rekon_transaksi) 
-            recalculate_rekon_transaksi(conn) 
-            
-            # 5. Kalkulasi Penerimaan Harian (penerimaan_harian) 
-            recalculate_penerimaan_harian(conn) 
-            
-        finally: 
-            conn.close() 
-        
+                        """,
+                                (f"SETTLE_{base_date}%", filename),
+                            )
+                        old_files = [row[0] for row in cur.fetchall()]
 
-def recalculate_rekon_transaksi(conn): 
-    with conn.cursor() as cur: 
-        cur.execute("TRUNCATE TABLE rekon_transaksi;") 
-        
-        # Ambil daftar file bank yang valid (DIMUAT / DIGANTI) 
-        cur.execute("SELECT DISTINCT nama_file FROM file_masuk WHERE sumber = 'BANK' AND status IN ('DIMUAT', 'DIGANTI');") 
-        loaded_bank_files = set(r[0] for r in cur.fetchall()) 
-        
+                        for old_f in old_files:
+                            cur.execute(
+                                "UPDATE file_masuk SET status = 'DIGANTI' WHERE nama_file = %s",
+                                (old_f,),
+                            )
+                            cur.execute(
+                                "DELETE FROM bank_transaksi WHERE nama_file = %s",
+                                (old_f,),
+                            )
+                            cur.execute(
+                                """ INSERT INTO file_masuk (nama_file, sumber, status, jumlah_baris, alasan) 
+                                VALUES (%s, 'BANK', 'DIMUAT', %s, NULL); 
+                            """,
+                                (filename, row_count),
+                            )
+                        for r in records:
+                            cur.execute(
+                                """ INSERT INTO bank_transaksi (ntpd, kode_bayar, tgl_transaksi, jam_transaksi, tanggal_wib, nominal, status, nama_file) 
+                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s); 
+                            """,
+                                (
+                                    r["ntpd"],
+                                    r["kode_bayar"],
+                                    r["tgl_transaksi"],
+                                    r["jam_transaksi"],
+                                    r["tgl_transaksi"],
+                                    r["nominal"],
+                                    r["status"],
+                                    filename,
+                                ),
+                            )
+                        conn.commit()
+                except Exception as e:
+                    conn.rollback()
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """ INSERT INTO file_masuk (nama_file, sumber, status, jumlah_baris, alasan) 
+                                VALUES (%s, 'BANK', 'DITOLAK', 0, %s) 
+                                ON CONFLICT (nama_file) DO UPDATE SET status = 'DITOLAK', jumlah_baris = 0, alasan = EXCLUDED.alasan; 
+                            """,
+                            (filename, str(e)),
+                        )
+                    conn.commit()
+
+        # 4. Rekalkulasi Rekonsiliasi & Penerimaan Harian
+        recalculate_rekon_transaksi(conn)
+        recalculate_penerimaan_harian(conn)
+
+    finally:
+        conn.close()
+
+
+def recalculate_rekon_transaksi(conn):
+    with conn.cursor() as cur:
+        cur.execute("TRUNCATE TABLE rekon_transaksi;")
+
+        # Ambil daftar file bank yang valid (DIMUAT / DIGANTI)
+        cur.execute(
+            "SELECT DISTINCT nama_file FROM file_masuk WHERE sumber = 'BANK' AND status IN ('DIMUAT', 'DIGANTI');"
+        )
+        loaded_bank_files = set(r[0] for r in cur.fetchall())
+
         cur.execute(""" 
             SELECT 
                 COALESCE(e.ntpd, b.ntpd) AS ntpd, 
@@ -241,36 +291,41 @@ def recalculate_rekon_transaksi(conn):
                 FROM bank_transaksi 
                 ORDER BY ntpd, id DESC 
             ) b ON e.ntpd = b.ntpd; 
-            """) 
-        rows = cur.fetchall() 
-        
-        for ntpd, kode_bayar, tanggal_wib, nom_e, nom_b, b_status, target_bank in rows: 
-            if b_status == 'REVERSAL': 
-                status_rekon = 'REVERSAL' 
-            elif nom_e is not None and nom_b is not None and b_status == 'SUKSES':    
-                if nom_e == nom_b: 
-                    status_rekon = 'COCOK' 
-                else: 
-                    status_rekon = 'SELISIH_NOMINAL' 
-            elif nom_e is None and nom_b is not None: 
-                status_rekon = 'TIDAK_ADA_DI_EBAYAR' 
-            elif nom_e is not None and nom_b is None: 
-                if target_bank in loaded_bank_files: 
-                    status_rekon = 'TIDAK_ADA_DI_BANK' 
-                else: status_rekon = 'MENUNGGU_BANK' 
-                
-            else: status_rekon = 'COCOK' 
-            
-            cur.execute(""" 
+            """)
+        rows = cur.fetchall()
+
+        for ntpd, kode_bayar, tanggal_wib, nom_e, nom_b, b_status, target_bank in rows:
+            if b_status == "REVERSAL":
+                status_rekon = "REVERSAL"
+            elif nom_e is not None and nom_b is not None and b_status == "SUKSES":
+                if nom_e == nom_b:
+                    status_rekon = "COCOK"
+                else:
+                    status_rekon = "SELISIH_NOMINAL"
+            elif nom_e is None and nom_b is not None:
+                status_rekon = "TIDAK_ADA_DI_EBAYAR"
+            elif nom_e is not None and nom_b is None:
+                if target_bank in loaded_bank_files:
+                    status_rekon = "TIDAK_ADA_DI_BANK"
+                else:
+                    status_rekon = "MENUNGGU_BANK"
+
+            else:
+                status_rekon = "COCOK"
+
+            cur.execute(
+                """ 
                 INSERT INTO rekon_transaksi (ntpd, kode_bayar, tanggal_wib, nominal_ebayar, nominal_bank, status_rekon) 
                 VALUES (%s, %s, %s, %s, %s, %s); 
-            """, (ntpd, kode_bayar, tanggal_wib, nom_e, nom_b if b_status == 'SUKSES' else None, status_rekon)) 
-            conn.commit() 
-            
-    
-def recalculate_penerimaan_harian(conn): 
-    with conn.cursor() as cur: 
-        cur.execute("TRUNCATE TABLE penerimaan_harian;") 
+            """,
+                (ntpd, kode_bayar, tanggal_wib, nom_e, nom_b if b_status == "SUKSES" else None, status_rekon),
+            )
+            conn.commit()
+
+
+def recalculate_penerimaan_harian(conn):
+    with conn.cursor() as cur:
+        cur.execute("TRUNCATE TABLE penerimaan_harian;")
         cur.execute(""" 
             INSERT INTO penerimaan_harian (tanggal_wib, kode_kecamatan, nama_kecamatan, jumlah_transaksi, pokok, potongan, denda, total_bayar) 
             SELECT 
@@ -287,5 +342,5 @@ def recalculate_penerimaan_harian(conn):
             LEFT JOIN rekon_transaksi r ON e.ntpd = r.ntpd 
             WHERE r.status_rekon != 'REVERSAL' OR r.status_rekon IS NULL 
             GROUP BY e.tanggal_wib, e.kode_kecamatan, m.nama_kecamatan; 
-        """) 
+        """)
     conn.commit()

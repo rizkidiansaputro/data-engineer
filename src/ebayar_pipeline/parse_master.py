@@ -31,20 +31,18 @@
 #         rows.append(Kecamatan(*(rec[c].strip() for c in COLUMNS)))
 #     return rows
 
-import csv from pathlib 
-import Path from typing 
-import List, Dict 
+import csv
+from pathlib import Path
 
-def parse_kecamatan_file(file_path: Path) -> List[Dict[str, str]]:
-     """Membaca file master/kecamatan.csv.""" 
-     records = [] 
-     with open(file_path, "r", encoding="utf-8") as f: 
-        reader = csv.DictReader(f) 
-        for row in reader: 
-            if "kode_kecamatan" in row and "nama_kecamatan" in row: 
-                records.append({ 
-                    "kode_kecamatan": row["kode_kecamatan"].strip(), 
-                    "nama_kecamatan": row["nama_kecamatan"].strip() 
-                }) 
-                    
-    return records
+
+def parse_kecamatan_file(file_path: Path) -> list[dict[str, str]]:
+    """Membaca file master/kecamatan.csv."""
+    records = []
+    with open(file_path, encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            if "kode_kecamatan" in row and "nama_kecamatan" in row:
+                records.append(
+                    {"kode_kecamatan": row["kode_kecamatan"].strip(), "nama_kecamatan": row["nama_kecamatan"].strip()}
+                )
+        return records
