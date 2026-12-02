@@ -298,17 +298,11 @@ def recalculate_rekon_transaksi(conn):
             if b_status == "REVERSAL":
                 status_rekon = "REVERSAL"
             elif nom_e is not None and nom_b is not None and b_status == "SUKSES":
-                if nom_e == nom_b:
-                    status_rekon = "COCOK"
-                else:
-                    status_rekon = "SELISIH_NOMINAL"
+                status_rekon = "COCOK" if nom_e == nom_b else "SELISIH_NOMINAL"
             elif nom_e is None and nom_b is not None:
                 status_rekon = "TIDAK_ADA_DI_EBAYAR"
             elif nom_e is not None and nom_b is None:
-                if target_bank in loaded_bank_files:
-                    status_rekon = "TIDAK_ADA_DI_BANK"
-                else:
-                    status_rekon = "MENUNGGU_BANK"
+                status_rekon = "TIDAK_ADA_DI_BANK" if target_bank in loaded_bank_files else "MENUNGGU_BANK"
 
             else:
                 status_rekon = "COCOK"

@@ -39,8 +39,5 @@ def get_target_bank_file(dibayar_pada: datetime) -> str:
     - Transaksi &lt; 23:00:00 WIB masuk file settlement tanggal yang sama (SETTLE_YYYYMMDD_same.csv).
     """
     wib_dt = to_wib(dibayar_pada)
-    if wib_dt.hour >= 23:
-        target_date = wib_dt.date() + timedelta(days=1)
-    else:
-        target_date = wib_dt.date()
+    target_date = wib_dt.date() + timedelta(days=1) if wib_dt.hour >= 23 else wib_dt.date()
     return f"SETTLE_{target_date.strftime('%Y%m%d')}.csv"
